@@ -49,6 +49,10 @@ label{font-weight:700;display:block}
 .paper svg{width:100%;height:auto;max-height:46dvh}
 .sofar{border-left:6px solid var(--sun);padding:2px 0 2px 14px;max-height:9em;overflow:auto}
 .note{min-height:1.5em;font-weight:700}
+.chips{display:flex;flex-wrap:wrap;gap:8px;max-height:168px;overflow:auto}
+.check{display:flex;align-items:center;gap:12px;font-size:20px;min-height:44px}
+.check input{width:28px;height:28px;accent-color:var(--coral);flex:none}
+#list{height:260px}
 /* home */
 .home{align-items:center;text-align:center;flex:1;justify-content:space-between}
 .bowl{position:relative;width:100%;max-width:760px;aspect-ratio:760/330}
@@ -246,6 +250,17 @@ addEventListener("keydown",e=>{if(onKey&&!e.metaKey&&!e.ctrlKey&&!e.altKey)onKey
 function screen(html,where="",cls=""){hush();onKey=null;app.className=cls;app.innerHTML=html;$("#where").textContent=where;$("#homeBtn").style.visibility=cls==="home"?"hidden":"";scrollTo(0,0)}
 const on=(s,f)=>{const e=$(s,app);if(e)e.onclick=f};
 
+/* ---------- weekly spelling list: [{w:"because",n:times practiced}] ---------- */
+const clean=t=>t.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\u2018\u2019]/g,"'").toLowerCase().trim().replace(/\s+/g," ");
+const okWord=w=>/^[a-z][a-z' -]*$/.test(w)&&w.length<=16&&w.replace(/[^a-z]/g,"").length>1;
+const spelling=()=>store.get("spelling",[]);
+const byPractice=()=>spelling().map(x=>[x.n,Math.random(),x.w]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).map(x=>x[2]);
+function practiced(w){const L=spelling(),x=L.find(x=>x.w===w);if(x){x.n++;store.set("spelling",L)}}
+/* Ollie as a doodle, uncovered when a spelling word has no picture of its own */
+function ollieArt(i){const t=document.createElement("div");t.innerHTML=OLLIE;const hats=["#FF5D4D","#4FB06D","#F58FB8","#FF9C3A"];
+  return[...t.querySelectorAll("path,circle")].map(e=>{const a=k=>e.getAttribute(k);const f=a("fill")||INK;
+    return{c:a("stroke")||INK,f:f==="#FF5D4D"?hats[i%4]:f,w:+(a("stroke-width")||6),d:a("d")||O(+a("cx"),+a("cy"),+a("r"))}})}
+
 /* ---------- drawing board ---------- */
 function board(host,base=[]){
   let strokes=[],hist=[],color="k",w=7,cur=null;
@@ -278,7 +293,7 @@ function reveal(svg,strokes){
 
 /* ---------- game ---------- */
 let G=null;
-const rounds=()=>G.mode==="solo"?ROUNDS_SOLO:ROUNDS_TOGETHER;
+const rounds=()=>G.rounds||(G.mode==="solo"?ROUNDS_SOLO:ROUNDS_TOGETHER);
 const saveDraft=()=>store.set("draft",G);
 const soFar=()=>`<div class="sofar">${[G.start,...G.pages.map(p=>p.text)].map(esc).join(" ")}</div>`;
 const label=()=>`Word ${G.pages.length+1} of ${rounds()}`;
@@ -287,8 +302,19 @@ function home(){
   const d=store.get("draft",null),lib=store.get("stories",[]);
   screen(`<div><h1>${esc(GAME_NAME)}</h1><p style="margin:8px auto 0">Guess the word. Uncover the doodle. Build a silly story.</p></div>
   <div class="bowl"><svg viewBox="0 0 760 330" aria-hidden="true"><path fill="#8FD3D6" stroke="${INK}" stroke-width="7" d="M4 112C70 250 210 304 380 304S690 250 756 112V326H4Z"/><path fill="none" stroke="#fff" stroke-width="12" d="M10 142C80 266 218 319 380 319S680 266 750 142"/></svg><div class="rider">${OLLIE}</div></div>
-  <div class="row mid">${d?`<button class="btn go" id="keep">Keep going with our story</button>`:""}<button class="btn ${d?"":"go"}" id="tog">Play together</button><button class="btn ${d?"":"go"}" id="solo">Play solo</button>${lib.length?`<button class="btn" id="lib">Our stories</button>`:""}</div>`,"","home");
-  on("#keep",()=>{G=d;next()});on("#tog",names);on("#solo",()=>pick("solo"));on("#lib",library);
+  <div class="row mid">${d?`<button class="btn go" id="keep">Keep going with our story</button>`:""}<button class="btn ${d?"":"go"}" id="tog">Play together</button><button class="btn ${d?"":"go"}" id="solo">Play solo</button><button class="btn" id="spell">Spelling words</button>${lib.length?`<button class="btn" id="lib">Our stories</button>`:""}</div>`,"","home");
+  on("#keep",()=>{G=d;next()});on("#tog",names);on("#solo",()=>pick("solo"));on("#lib",library);on("#spell",listScreen);
+}
+function listScreen(){
+  const L=spelling();
+  screen(`<h2>This week's spelling words</h2><p>Type one word on each line. They show up in solo stories, and as words to hide when you play together.</p>
+  <div class="two"><div><label for="list">Words</label><textarea id="list" autocomplete="off" autocapitalize="none" spellcheck="true">${esc(L.map(x=>x.w).join("\n"))}</textarea><p class="note" id="msg" role="status"></p><div class="row"><button class="btn go" id="ok">Save the list</button></div></div>
+  <div>${L.some(x=>x.n)?`<label>Practiced so far</label><div class="row">${L.map(x=>`<span>${x.n?"★".repeat(Math.min(3,x.n)):"☆"} ${esc(x.w)}</span>`).join("")}</div>`:""}</div></div>`,"Spelling words");
+  on("#ok",()=>{const all=[...new Set($("#list").value.split(/[\n,;]+/).map(clean).filter(Boolean))],bad=all.filter(w=>!okWord(w)),old=Object.fromEntries(L.map(x=>[x.w,x.n]));
+    if(bad.length){$("#msg").textContent=`Check "${bad[0]}". Words need 2 to 16 letters, with no numbers.`;return}
+    if(all.length>40){$("#msg").textContent="That is a lot of words. Keep the list to 40.";return}
+    if(!store.set("spelling",all.map(w=>({w,n:old[w]||0})))){$("#msg").textContent="This device could not save the list. Turn off private browsing and try again.";return}
+    home()});
 }
 function names(){
   const n=store.get("names",["",""]);
@@ -296,37 +322,38 @@ function names(){
   on("#ok",()=>{const v=[$("#n0").value.trim(),$("#n1").value.trim()];store.set("names",v);pick("duo",[v[0]||"Player 1",v[1]||"Player 2"])});
 }
 function pick(mode,players=["You","You"]){
-  screen(`<h2>How does the story start?</h2><div class="scenes">${Object.keys(SCENES).map(k=>`<button class="scene" data-k="${k}">${bg(k,"")}<b>${esc(SCENES[k].name)}</b></button>`).join("")}</div>
+  screen(`<h2>How does the story start?</h2>${mode==="solo"&&spelling().length?`<label class="check"><input type="checkbox" id="use" ${store.get("useList",true)?"checked":""}>Use this week's spelling words</label>`:""}<div class="scenes">${Object.keys(SCENES).map(k=>`<button class="scene" data-k="${k}">${bg(k,"")}<b>${esc(SCENES[k].name)}</b></button>`).join("")}</div>
   <div class="two"><div><label for="own">Or make up your own beginning</label><textarea id="own" maxlength="160"></textarea><div><button class="btn" id="ownGo">Start with ours</button></div><p class="note" id="msg" role="status"></p></div></div>`,mode==="solo"?"Play solo":"Play together");
-  const begin=(scene,start,title)=>{const all=scene==="own"?Object.keys(ART):SCENES[scene].words;
-    G={mode,players,scene,start,title,pages:[],bag:[...all].map(w=>[Math.random(),w]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])};saveDraft();next()};
+  const begin=(scene,start,title)=>{const use=$("#use")?.checked;if($("#use"))store.set("useList",use);const sp=use?byPractice().slice(0,ROUNDS_SOLO):null;const all=scene==="own"?Object.keys(ART):SCENES[scene].words;
+    G={mode,players,scene,start,title,pages:[],bag:[...all].map(w=>[Math.random(),w]).sort((a,b)=>a[0]-b[0]).map(x=>x[1])};if(sp){G.bag=sp;G.list=true;G.rounds=sp.length}saveDraft();next()};
   app.querySelectorAll(".scene").forEach(b=>b.onclick=()=>{const s=SCENES[b.dataset.k];begin(b.dataset.k,s.start,s.title)});
   on("#ownGo",()=>{const t=$("#own").value.trim();if(!t){$("#msg").textContent="Type how your story starts first.";$("#own").focus();return}begin("own",t,"Our Silly Story")});
 }
 function next(){
   if(G.pages.length>=rounds())return titleIt();
-  if(G.mode==="solo"){const w=G.bag[G.pages.length];return guess(w,parse(ART[w][1]),"You","You",ART[w][0])}
+  if(G.mode==="solo"){const w=G.bag[G.pages.length];if(G.list)return guess(w,ollieArt(G.pages.length),"You","You","",true);return guess(w,parse(ART[w][1]),"You","You",ART[w][0])}
   const i=G.pages.length%2;hide(G.players[i],G.players[1-i]);
 }
 function hide(a,b){
+  const left=byPractice().filter(w=>!G.pages.some(p=>p.word===w));
   screen(`<h2>${esc(a)}, hide a word</h2><p>${esc(b)}, no peeking! ${esc(a)}, what shows up next in the story?</p>${soFar()}
-  <div class="two"><div><label for="w">Secret word</label><input type="text" id="w" maxlength="16" autocomplete="off" autocapitalize="none"><p class="note" id="msg" role="status"></p></div>
+  <div class="two"><div><label for="w">Secret word</label><input type="text" id="w" maxlength="16" autocomplete="off" autocapitalize="none"><p class="note" id="msg" role="status"></p>${left.length?`<label>Or use a spelling word</label><div class="chips">${left.map(w=>`<button class="btn small sp">${esc(w)}</button>`).join("")}</div>`:""}</div>
   <div><label>Doodle it</label><div id="bd"></div></div></div>
   <div class="row"><button class="btn go" id="ok">Hide it</button>${G.pages.length>1?`<button class="btn" id="end">Finish the story now</button>`:""}</div>`,label());
-  const get=board($("#bd"));on("#end",titleIt);$("#w").oninput=()=>$("#msg").textContent="";
-  on("#ok",()=>{const w=$("#w").value.normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\u2018\u2019]/g,"'").toLowerCase().trim().replace(/\s+/g," ");
+  const get=board($("#bd"));on("#end",titleIt);app.querySelectorAll(".sp").forEach(x=>x.onclick=()=>{$("#w").value=x.textContent;$("#msg").textContent=""});$("#w").oninput=()=>$("#msg").textContent="";
+  on("#ok",()=>{const w=clean($("#w").value);
     const m=/[^a-z' -]/.test(w)?"Use just letters in your word.":w.replace(/[^a-z]/g,"").length<2?"Type a secret word with at least 2 letters.":!get().length?"Draw a doodle too. It is the big clue!":"";
     if(m){$("#msg").textContent=m;$("#msg").scrollIntoView({block:"center"});return}
     const art=get();
     screen(`<div style="width:min(300px,60vw)">${OLLIE}</div><h2>Pass it to ${esc(b)}</h2><p>The word is hidden. Ready to guess?</p><button class="btn go" id="r">I'm ready</button>`,label(),"mid");
     on("#r",()=>guess(w,art,a,b,""))});
 }
-function guess(word,strokes,a,b,clue){
+function guess(word,strokes,a,b,clue,heard){
   const need=new Set(word.replace(/[^a-z]/g,"")),hit=new Set(),miss=new Set();let hintAt=MISSES_BEFORE_HINT,done=false;
   const groups=word.split(" "),n=Math.max(...groups.map(g=>g.length));
-  screen(`<div class="two"><div><div class="paper"><svg viewBox="0 0 300 220" role="img" aria-label="The doodle clue"></svg></div><div class="track" style="--p:0"><div class="rider"><div>${OLLIE}</div></div><div class="flag">${FLAG}</div></div></div>
-  <div>${clue?`<p>${esc(clue)}</p>`:""}<div class="word" style="--n:${n}" aria-label="Word to guess">${groups.map(g=>`<div class="grp">${[...g].map(c=>`<div class="tile ${/[a-z]/.test(c)?"":"free"}" data-l="${esc(c)}">${/[a-z]/.test(c)?"":esc(c)}</div>`).join("")}</div>`).join("")}</div>
-  <p class="note" id="msg" role="status">${esc(b==="You"?"Pick a letter.":b+", pick a letter.")}</p>
+  screen(`<div class="two"><div><div class="paper"><svg viewBox="${heard?"-60 0 360 264":"0 0 300 220"}" role="img" aria-label="${heard?"Ollie, uncovered as you spell":"The doodle clue"}"></svg></div><div class="track" style="--p:0"><div class="rider"><div>${OLLIE}</div></div><div class="flag">${FLAG}</div></div></div>
+  <div>${clue?`<p>${esc(clue)}</p>`:""}${heard?`<div class="row"><button class="btn small" id="hear">Hear the word</button></div>`:""}<div class="word" style="--n:${n}" aria-label="Word to guess">${groups.map(g=>`<div class="grp">${[...g].map(c=>`<div class="tile ${/[a-z]/.test(c)?"":"free"}" data-l="${esc(c)}">${/[a-z]/.test(c)?"":esc(c)}</div>`).join("")}</div>`).join("")}</div>
+  <p class="note" id="msg" role="status">${esc(heard?"Listen, then spell it.":b==="You"?"Pick a letter.":b+", pick a letter.")}</p>
   <div id="pad"><div class="keys">${[..."abcdefghijklmnopqrstuvwxyz"].map(c=>`<button class="key" data-l="${c}">${c}</button>`).join("")}</div></div>
   <div id="hint" hidden><button class="btn small" id="ask">Ask Ollie for a letter</button></div></div></div>`,label(),"g");
   const show=reveal($(".paper svg"),strokes),msg=t=>$("#msg").textContent=t,rider=$(".rider>div");
@@ -336,23 +363,26 @@ function guess(word,strokes,a,b,clue){
     if(done||hit.has(l)||miss.has(l))return;const k=$(`.key[data-l="${l}"]`);k.disabled=true;
     if(need.has(l)){hit.add(l);k.classList.add("yes");app.querySelectorAll(`.tile[data-l="${l}"]`).forEach(t=>{t.textContent=l;t.classList.add("pop")});
       const f=hit.size/need.size;show(f);$(".track").style.setProperty("--p",f);anim("jump");msg(free?`Ollie found the ${l}.`:good[hit.size%4]);
-      if(hit.size===need.size){done=true;tada();onKey=null;$("#hint").hidden=true;msg(`The word is ${word}!`);$("#pad").innerHTML=`<button class="btn go" id="go">Write what happens next</button>`;on("#go",()=>write(word,strokes,b))}else yay();
+      if(hit.size===need.size){done=true;tada();practiced(word);onKey=null;$("#hint").hidden=true;msg(`The word is ${word}!`);$("#pad").innerHTML=`<button class="btn go" id="go">Write what happens next</button>`;on("#go",()=>write(word,heard?[]:strokes,b))}else yay();
     }else{miss.add(l);k.classList.add("no");oops();anim("wob");msg(bad[miss.size%3])}
     if(!done)$("#hint").hidden=miss.size<hintAt;
   }
   app.querySelectorAll(".key").forEach(k=>k.onclick=()=>play(k.dataset.l));
   on("#ask",()=>{hintAt=miss.size+MISSES_BEFORE_HINT;const l=[...need].filter(x=>!hit.has(x));play(l[Math.floor(Math.random()*l.length)],true)});
+  if(heard){on("#hear",()=>say(word));if(snd)say(word)}
   onKey=e=>{const l=e.key.toLowerCase();if(/^[a-z]$/.test(l))play(l)};
 }
 function write(word,strokes,who){
+  const cover=spelling().some(x=>x.w===word);
   screen(`<h2>${who==="You"?"What happens next?":esc(who)+", what happens next?"}</h2>${soFar()}
-  <div class="two"><div><label for="t">Write a sentence with <span style="background:var(--sun);padding:0 6px">${esc(word)}</span></label><textarea id="t" maxlength="160"></textarea>
+  <div class="two"><div><label for="t">Write a sentence with ${cover?"your spelling word":`<span style="background:var(--sun);padding:0 6px">${esc(word)}</span>`}</label>${cover?`<div class="row"><button class="btn small" id="peek">Peek at the word</button></div>`:""}<textarea id="t" maxlength="160"></textarea>
   <div class="row">${SENTENCE_STARTERS.map(s=>`<button class="btn small st">${esc(s)}</button>`).join("")}</div><p class="note" id="msg" role="status"></p><div><button class="btn go" id="ok">Add to our story</button></div></div>
-  <div><label>Add to the doodle if you like</label><div id="bd"></div></div></div>`,label());
-  const get=board($("#bd"),strokes),t=$("#t");let nudged=false;
+  <div><label>${strokes.length?"Add to the doodle if you like":"Now draw it for the story"}</label><div id="bd"></div></div></div>`,label());
+  const get=board($("#bd"),strokes),t=$("#t");let nudged=false,pk;
+  on("#peek",()=>{const p=$("#peek");p.textContent=word;clearTimeout(pk);pk=setTimeout(()=>p.textContent="Peek at the word",2500)});
   app.querySelectorAll(".st").forEach(x=>x.onclick=()=>{t.value=(t.value.trim()?t.value.trimEnd()+" ":"")+x.textContent+" ";t.value=t.value.slice(0,160);t.focus()});
   on("#ok",()=>{let s=t.value.trim();if(!s){$("#msg").textContent="Write a sentence first. Silly is good!";t.focus();return}
-    if(!nudged&&!s.toLowerCase().replace(/\u2019/g,"'").includes(word)){nudged=true;$("#msg").textContent=`Can you fit in the word "${word}"? Tap again to add it as it is.`;return}
+    if(!nudged&&!s.toLowerCase().replace(/\u2019/g,"'").includes(word)){nudged=true;$("#msg").textContent=cover?"I can't find your spelling word. Peek and check it, or tap again to add it as it is.":`Can you fit in the word "${word}"? Tap again to add it as it is.`;return}
     if(!/[.!?…"'”’]$/.test(s))s+=".";s=s[0].toUpperCase()+s.slice(1);
     G.pages.push({word,text:s,art:get()});saveDraft();yay();next()});
 }
@@ -364,10 +394,10 @@ function titleIt(){
 /* ---------- the show ---------- */
 function showtime(S,i,voice,unsaved){
   const P=[{text:S.start},...S.pages],p=P[i];
-  screen(`<div class="stage">${bg(S.scene)}${extras[S.scene]()}${p.art?`<div class="star"><div class="act${i%4}"><svg viewBox="0 0 300 220" aria-hidden="true"></svg></div></div>`:""}<div class="pass">${OLLIE}</div></div>
+  screen(`<div class="stage">${bg(S.scene)}${extras[S.scene]()}${p.art?.length?`<div class="star"><div class="act${i%4}"><svg viewBox="0 0 300 220" aria-hidden="true"></svg></div></div>`:""}<div class="pass">${OLLIE}</div></div>
   <p class="line">${p.text.split(/\s+/).map((w,k)=>`<span style="animation-delay:${.3+k*.22}s">${esc(w)} </span>`).join("")}</p>
   <div class="row"><button class="btn go" id="n">${i<P.length-1?"Next page":"The end!"}</button>${i?`<button class="btn" id="b">Back</button>`:""}<button class="btn" id="v" aria-pressed="${voice}">${voice?"Stop reading aloud":"Read it aloud"}</button></div>`,S.title);
-  if(p.art){const s=$(".star svg");s.innerHTML=`<g>${paths(p.art,true).split("/>").slice(0,p.art.length).join("/>")}/></g><g></g>`;reveal(s.lastElementChild,p.art)(1,1800)}
+  if(p.art?.length){const s=$(".star svg");s.innerHTML=`<g>${paths(p.art,true).split("/>").slice(0,p.art.length).join("/>")}/></g><g></g>`;reveal(s.lastElementChild,p.art)(1,1800)}
   if(voice)say(p.text);
   on("#n",()=>i<P.length-1?showtime(S,i+1,voice,unsaved):finale(S,unsaved));on("#b",()=>showtime(S,i-1,voice,unsaved));
   on("#v",()=>{store.set("voice",!voice);showtime(S,i,!voice,unsaved)});
